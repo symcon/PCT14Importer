@@ -597,12 +597,13 @@ declare(strict_types=1);
                                 // as device id if the baseID matches
                                 $entryIdHex = sprintf("%08X", $entryIdReversed);
                                 if (substr($baseID, 0, 6) == substr($entryIdHex, 0, 6)) {
-                                    // we need to update the device id part of the entry_id
-                                    if (($entryIdReversed & 0xFF) != $item['address']) {
+                                    // we need to update the entry_id if it does not match BaseID + address
+                                    // (the BaseID may end with 0x80, therefore we need to compare the full id)
+                                    if ($entryIdReversed != $id) {
                                         $entry->entry_id = $reverseBytes($id);
                                         $needUpdate = true;
                                     }
-                                    return $entryIdReversed & 0xFF;
+                                    return $item['address'];
                                 }
                             }
                         }
@@ -741,7 +742,7 @@ declare(strict_types=1);
                     ];
                     $item['instanceID'] = $this->searchDevice($id, $guid);
                     if (is_int($id)) {
-                        $item['status'] = sprintf("OK (%s%02X)", substr($baseID, 0, 6), $id);
+                        $item['status'] = sprintf("OK (%08X)", hexdec($baseID) + $id);
                     } else {
                         $item['status'] = sprintf("OK (%s)", $id);
                     }
