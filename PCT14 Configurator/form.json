@@ -52,6 +52,12 @@
             ]
         },
         {
+            "type": "Label",
+            "name": "BaseIDHint",
+            "caption": "",
+            "visible": false
+        },
+        {
             "type": "Configurator",
             "name": "Configurator",
             "discoveryInterval": 300,
@@ -90,6 +96,12 @@
             "name": "DownloadAlert",
             "popup": {
                 "items": [
+                    {
+                        "type": "Label",
+                        "name": "BaseIDAlertText",
+                        "caption": "",
+                        "visible": false
+                    },
                     {
                         "type": "Label",
                         "name": "DownloadHint",

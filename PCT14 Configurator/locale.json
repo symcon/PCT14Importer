@@ -23,7 +23,10 @@
             "No EnOcean Gateway with a valid BaseID connected": "Kein EnOcean Gateway mit gültiger BaseID verbunden",
             "No XML file available for download": "Keine XML-Datei zum Herunterladen verfügbar",
             "Nothing needs to be updated in the XML file": "In der XML-Datei muss nichts aktualisiert werden",
-            "Status": "Status"
+            "Status": "Status",
+            "%d devices are taught-in for a different BaseID (%s)": "%d Geräte sind auf eine andere BaseID eingelernt (%s)",
+            "None of the devices match the connected EnOcean Gateway. %d devices of the PCT14 export are taught-in for BaseID %s, but the gateway uses BaseID %s. Please check if the correct gateway is connected.": "Keines der Geräte passt zum verbundenen EnOcean Gateway. %d Geräte des PCT14-Exports sind auf die BaseID %s eingelernt, das Gateway verwendet aber die BaseID %s. Bitte prüfen, ob das richtige Gateway verbunden ist.",
+            "%d devices of the PCT14 export are taught-in for BaseID %s, but there is no EnOcean Gateway with a valid BaseID connected.": "%d Geräte des PCT14-Exports sind auf die BaseID %s eingelernt, es ist aber kein EnOcean Gateway mit gültiger BaseID verbunden."
         }
     }
 }

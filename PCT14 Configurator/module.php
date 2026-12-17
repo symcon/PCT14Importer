@@ -3,6 +3,18 @@
 declare(strict_types=1);
     class PCT14Configurator extends IPSModule
     {
+        // Function of the rangeofid entry which is used for the control by the gateway (by devicetype)
+        private const GATEWAY_FUNCTIONS = [
+            1  => 51, // FSR14-4x
+            2  => 51, // FSR14-2x
+            9  => 51, // F4SR14-LED
+            4  => 32, // FUD14
+            5  => 32, // FUD14/800W
+            6  => 31, // FSB14
+            15 => 65, // FHK14
+            24 => 65, // F4HK14
+        ];
+
         public function Create()
         {
             //Never delete this line!
@@ -70,11 +82,22 @@ declare(strict_types=1);
             if ($this->ReadPropertyString('ImportFile') && $this->getBaseID()) {
                 $specialMode = $this->createPCT14ConfiguratorValues($this->ReadPropertyString('ImportFile'), $configurator, $updateCount, $xmlContent);
                 if ($updateCount) {
-                    $data['actions'][2]['visible'] = true;
-                    $data['actions'][2]['popup']['items'][0]['caption'] = sprintf($this->Translate($data['actions'][2]['popup']['items'][0]['caption']), $updateCount);
-                    $data['actions'][2]['popup']['items'][1]['onClick'] = $this->addOnClickContantDownload($xmlContent);
+                    $data['actions'][3]['popup']['items'][1]['caption'] = sprintf($this->Translate($data['actions'][3]['popup']['items'][1]['caption']), $updateCount);
+                    $data['actions'][3]['popup']['items'][2]['onClick'] = $this->addOnClickContantDownload($xmlContent);
                 }
             }
+
+            // Tell the user if devices are taught-in for the BaseID of another gateway
+            $analysis = $this->analyzeBaseIDs($this->ReadPropertyString('ImportFile'));
+            $hint = $this->getForeignHint($analysis);
+            $alert = $this->getForeignAlert($analysis);
+            $data['actions'][1]['caption'] = $hint;
+            $data['actions'][1]['visible'] = $hint != '';
+            $data['actions'][3]['popup']['items'][0]['caption'] = $alert;
+            $data['actions'][3]['popup']['items'][0]['visible'] = $alert != '';
+            $data['actions'][3]['popup']['items'][1]['visible'] = $updateCount > 0;
+            $data['actions'][3]['popup']['items'][2]['visible'] = $updateCount > 0;
+            $data['actions'][3]['visible'] = ($alert != '') || ($updateCount > 0);
             if ($this->ReadPropertyString('RadioFile')) {
                 $this->createRadioConfiguratorValues($this->ReadPropertyString('RadioFile'), $configurator);
             }
@@ -86,7 +109,7 @@ declare(strict_types=1);
             $data['elements'][0]['items'][2]['visible'] = $specialMode;
             $data['actions'][0]['items'][0]['options'] = $this->getImageSets();
             $data['actions'][0]['visible'] = $specialMode;
-            $data['actions'][1]['values'] = $configurator;
+            $data['actions'][2]['values'] = $configurator;
 
             // Show a hint if we cannot get a valid BaseID from the connected gateway
             if (!$this->getGatewayID()) {
@@ -259,11 +282,120 @@ declare(strict_types=1);
             $this->UpdateFormField('RadioFile', 'visible', $specialMode);
             $this->UpdateFormField('SecurityFile', 'visible', $specialMode);
             if ($updateCount > 0) {
-                $this->UpdateFormField('DownloadAlert', 'visible', true);
                 $data = json_decode(file_get_contents(__DIR__ . '/form.json'), true);
-                $this->UpdateFormField('DownloadHint', 'caption', sprintf($this->Translate($data['actions'][2]['popup']['items'][0]['caption']), $updateCount));
+                $this->UpdateFormField('DownloadHint', 'caption', sprintf($this->Translate($data['actions'][3]['popup']['items'][1]['caption']), $updateCount));
                 $this->UpdateFormField('DownloadButton', 'onClick', $this->addOnClickContantDownload($xmlContent));
             }
+            $this->UpdateFormField('DownloadHint', 'visible', $updateCount > 0);
+            $this->UpdateFormField('DownloadButton', 'visible', $updateCount > 0);
+
+            // Tell the user if devices are taught-in for the BaseID of another gateway
+            $analysis = $this->analyzeBaseIDs($ImportContent);
+            $hint = $this->getForeignHint($analysis);
+            $this->UpdateFormField('BaseIDHint', 'caption', $hint);
+            $this->UpdateFormField('BaseIDHint', 'visible', $hint != '');
+            $alert = $this->getForeignAlert($analysis);
+            $this->UpdateFormField('BaseIDAlertText', 'caption', $alert);
+            $this->UpdateFormField('BaseIDAlertText', 'visible', $alert != '');
+
+            $this->UpdateFormField('DownloadAlert', 'visible', ($alert != '') || ($updateCount > 0));
+        }
+
+        private function reverseBytes(int $int): int
+        {
+            $int = $int & 0xFFFFFFFF;
+            return (($int & 0xFF000000) >> 24) | (($int & 0x00FF0000) >> 8) | (($int & 0x0000FF00) << 8) | (($int & 0x000000FF) << 24);
+        }
+
+        // Counts how many channels are already taught-in for the connected gateway (matching)
+        // and how many are only taught-in for another gateway (foreign, by BaseID)
+        // This does not depend on a valid BaseID of the connected gateway
+        private function analyzeBaseIDs(String $File): array
+        {
+            $gatewayBaseID = $this->getBaseID();
+            $result = [
+                'gatewayBaseID' => $gatewayBaseID,
+                'matching'      => 0,
+                'foreign'       => [],
+            ];
+            if (strlen($File) == 0) {
+                return $result;
+            }
+
+            $xml = simplexml_load_string(base64_decode($File), null, LIBXML_NOCDATA);
+            if (($xml === false) || !isset($xml->devices)) {
+                return $result;
+            }
+
+            foreach ($xml->devices->device as $device) {
+                $deviceType = intval($device->header->devicetype);
+                if (!isset(self::GATEWAY_FUNCTIONS[$deviceType]) || !isset($device->channels->channel)) {
+                    continue;
+                }
+                $function = self::GATEWAY_FUNCTIONS[$deviceType];
+                foreach ($device->channels->channel as $channel) {
+                    $matching = false;
+                    $foreign = [];
+                    foreach ($device->data->rangeofid->entry as $entry) {
+                        // entry_channel is a bitmask
+                        if (intval($entry->entry_channel) !== (1 << (intval($channel['channelnumber']) - 1))) {
+                            continue;
+                        }
+                        if (intval($entry->entry_function) !== $function) {
+                            continue;
+                        }
+                        $entryId = $this->reverseBytes(intval($entry->entry_id));
+                        if ($entryId == 0) {
+                            continue;
+                        }
+                        // Same check as in createXMLDevice (only the first 6 characters)
+                        if ($gatewayBaseID && (substr($gatewayBaseID, 0, 6) == substr(sprintf('%08X', $entryId), 0, 6))) {
+                            $matching = true;
+                            break;
+                        }
+                        $foreign[sprintf('%08X', $entryId & 0xFFFFFF80)] = true;
+                    }
+                    if ($matching) {
+                        $result['matching']++;
+                    } else {
+                        foreach (array_keys($foreign) as $baseID) {
+                            $baseID = strval($baseID);
+                            $result['foreign'][$baseID] = ($result['foreign'][$baseID] ?? 0) + 1;
+                        }
+                    }
+                }
+            }
+            ksort($result['foreign']);
+
+            return $result;
+        }
+
+        // Text for the label above the configurator. Empty if no device is taught-in for another BaseID
+        private function getForeignHint(array $analysis): string
+        {
+            if (!$analysis['foreign']) {
+                return '';
+            }
+            $lines = [];
+            foreach ($analysis['foreign'] as $baseID => $count) {
+                $lines[] = sprintf('%s: %d', $baseID, $count);
+            }
+            return sprintf($this->Translate('%d devices are taught-in for a different BaseID (%s)'), array_sum($analysis['foreign']), implode(', ', $lines));
+        }
+
+        // Text for the alert. Only set if it is unambiguous that the export belongs to another BaseID:
+        // No device is taught-in for the connected gateway and all other devices share one single BaseID
+        private function getForeignAlert(array $analysis): string
+        {
+            if (($analysis['matching'] > 0) || (count($analysis['foreign']) != 1)) {
+                return '';
+            }
+            $baseID = strval(array_key_first($analysis['foreign']));
+            $count = $analysis['foreign'][$baseID];
+            if ($analysis['gatewayBaseID']) {
+                return sprintf($this->Translate('None of the devices match the connected EnOcean Gateway. %d devices of the PCT14 export are taught-in for BaseID %s, but the gateway uses BaseID %s. Please check if the correct gateway is connected.'), $count, $baseID, $analysis['gatewayBaseID']);
+            }
+            return sprintf($this->Translate('%d devices of the PCT14 export are taught-in for BaseID %s, but there is no EnOcean Gateway with a valid BaseID connected.'), $count, $baseID);
         }
 
         private function createRadioConfiguratorValues(String $file, &$configurator)
